@@ -1,0 +1,86 @@
+<!doctype html><html lang=en><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>Par ∇ · Gradient Golf</title>
+<style>
+*{box-sizing:border-box}body{background:#091d20;color:#f6f6dc;font:16px system-ui;margin:0}main{width:min(1030px,94%);margin:4vh auto}header,nav,.row{display:flex;justify-content:space-between;align-items:center;gap:8px}h1{font:italic bold 42px Georgia;margin:0}strong,output{color:#dbff71}small,label,nav{font: bold 12px monospace;letter-spacing:1px;text-transform:uppercase;color:#add3c7}article{display:grid;grid-template-columns:1fr 320px;border:1px solid #315455;border-radius:24px;overflow:hidden;margin:20px 0;background:#102e31}aside{padding:24px}canvas{display:block;width:100%;height:100%;min-height:400px;object-fit:contain;background:#0e3539}h2{font:32px Georgia;margin:14px 0}p{color:#bbd5ca;font-size:14px;line-height:1.5}button{border:0;border-radius:12px;padding:12px 15px;background:#23484a;color:inherit;font:bold 15px system-ui;cursor:pointer}button:hover{filter:brightness(1.2)}button:disabled{opacity:.5}#go{background:#daff74;color:#092a23;flex:1}input{width:100%;accent-color:#daff74;margin:15px 0 22px}output{font:24px monospace}section{border-block:1px solid #315455;padding:14px 0;margin:18px 0}b{display:block;font:24px monospace}code{color:#daff74}details{padding:8px;cursor:pointer}#note{min-height:42px}a{color:#dbff71}@media(max-width:800px){article{grid-template-columns:1fr}canvas{height:auto;min-height:0}aside{padding:16px}main{margin:12px auto}article{margin:10px 0}h2{font-size:25px;margin:6px 0}p{margin:6px 0}section{margin:10px 0;padding:8px 0}header small{display:none}}
+</style>
+<main><header><h1>Par <strong>∇</strong></h1><small>Gradient golf / Five holes</small><button id="reset">New round</button></header>
+<article><canvas width="1200" height="960" aria-label="Elevation contours, ball, cup and descent path"></canvas>
+<aside><nav><span id="hole"></span><span id="best"></span></nav><h2 id="name"></h2><code id="formula"></code><p id="hint"></p>
+<section class=row><div><small>Steps</small><b id="steps"></b></div><div><small>Loss</small><b id="loss"></b></div><div><small>Round</small><b id="round"></b></div></section>
+<div class=row><label for="rate">Learning rate α</label><output id="val"></output></div>
+<input type=range id="rate" min=5 max=200 value=60 step=5>
+<div class=row><button id="go">Putt</button><button id="retry">Retry</button></div>
+<p id="note" aria-live="polite"></p></aside></article>
+<details><summary>How does the ball find the cup?</summary><p>Each ring marks equal elevation. The dark basin holds the minimum at (0, 0). Each step subtracts the gradient times α from the ball’s position. The dots show where each step lands. Crossing the cup mid-step doesn’t count.</p><code>p ← p − α ∇f(p)</code><p>Each step starts at your chosen rate. If it fails to reduce loss by at least 0.1 × α × ‖∇f‖², the game halves α until it does. A landing within 0.075 units sinks the putt. Minimize total steps across five holes. Retry replaces your current attempt.</p></details></main>
+<script>
+const courses=[
+['Circular bowl','f = (x² + y²) / 2','The slope equals your displacement. Can you reach zero in one step?'],
+['Narrow valley','f = (x² + 5y²) / 2','The y slope is five times steeper. Watch for zigzags across the valley.'],
+['Steep sides','f = 3(x² + y²)','A small rate goes a long way here. Look for a rate near one sixth.'],
+['Soft landing','f = 0.1r² + 0.08r⁴','Here r is distance to the cup. The slope flattens near the bottom.'],
+['Crescent bend','f = 0.4x² + (y − 0.32x²)²','The steepest direction changes along the bend. Try a larger starting rate.']]
+function field(i,x,y){
+ let r=x*x+y*y,d=y-.32*x*x
+ switch(i){
+ case 0:return [r/2,x,y]
+ case 1:return [(x*x+5*y*y)/2,x,5*y]
+ case 2:return [3*r,6*x,6*y]
+ case 3:return [.1*r+.08*r*r,x*(.2+.32*r),y*(.2+.32*r)]
+ default:return [.4*x*x+d*d,.8*x-1.28*x*d,2*d]
+ }}
+function solve(i,rate){
+ let x=-2.4,y=1.55,path=[[x,y,rate,0]],cuts=0
+ while(Math.hypot(x,y)>.075){
+ let [f,u,v]=field(i,x,y),a=rate
+ while(field(i,x-a*u,y-a*v)[0]>f-.1*a*(u*u+v*v)){a/=2;cuts++}
+ x-=a*u;y-=a*v;path.push([x,y,a,cuts])
+ }
+ return path
+}
+const $=id=>document.getElementById(id),c=document.querySelector('canvas'),g=c.getContext('2d'),bg=document.createElement('canvas')
+bg.width=1200;bg.height=960
+let i=0,total=0,path,k,frame,done,best=[],speed
+function terrain(){
+ let h=bg.getContext('2d'),img=h.createImageData(1200,960),max=field(i,3, -2.4)[0]
+ for(let y=0;y<960;y++)for(let x=0;x<1200;x++){
+ let z=Math.sqrt(field(i,(x-600)/171,(480-y)/171)[0]/max),t=Math.min(1,z),band=z*14,l=band%1<.032?34:0,j=(y*1200+x)*4
+ img.data.set([10+165*t*t+l, 50+150*t+l,65+60*t+l,255],j)
+ }
+ h.putImageData(img,0,0)
+}
+function dot(x,y,r,color){g.beginPath();g.arc(x,y,r,0,7);g.fillStyle=color;g.fill()}
+function draw(frac=0){
+ g.drawImage(bg,0,0);g.save();g.translate(600,480)
+ dot(0,0,19,'#deff85');dot(0,0,14,'#041b20')
+ g.fillStyle='white';g.fillRect(-2,-90,4,90);g.fillStyle='#ff754e';g.beginPath();g.moveTo(2,-90);g.lineTo(63,-70);g.lineTo(2,-51);g.fill()
+ let [x,y,a,cuts]=path[k],q=path[k+1]||path[k],bx=171*(x+(q[0]-x)*frac),by=-171*(y+(q[1]-y)*frac)
+ g.beginPath();for(let j=0;j<=k;j++)g.lineTo(path[j][0]*171,-path[j][1]*171)
+ g.lineTo(bx,by);g.strokeStyle='#e4ff88';g.lineWidth=4;g.stroke()
+ for(let j=0;j<=k;j++)dot(path[j][0]*171,-path[j][1]*171,6,'#e4ff88')
+ if(!done){dot(bx+4,by+7,19,'#05212477');dot(bx,by,18,'#fffef3');dot(bx-5,by-6,5,'white')}
+ g.restore();g.fillStyle='#092629da';g.fillRect(26,868,560,64);g.fillStyle='white';g.font='26px monospace';g.fillText('('+x.toFixed(2)+', '+y.toFixed(2)+')   α '+a.toFixed(4),46,910)
+ $('steps').textContent=k;$('loss').textContent=field(i,x,y)[0].toFixed(4);$('round').textContent=total+k
+}
+function ready(){
+ cancelAnimationFrame(frame);done=false;k=0;let rate=+$('rate').value/100
+ path=solve(i,rate);$('rate').disabled=$('go').disabled=false;$('val').textContent=rate.toFixed(2)
+ $('go').textContent='Putt';$('note').textContent='One putt always sinks. Aim for the fewest steps.';draw()
+}
+function load(){
+ let [name,f,hint]=courses[i];$('name').textContent=name;$('formula').textContent=f;$('hint').textContent=hint;$('hole').textContent='Hole 0'+(i+1)+' / 05';$('best').textContent='Best '+(best[i]||'—');terrain();ready()
+}
+function play(){
+ if(done){total+=k;if(++i===5){i=total=0}load();return}
+ $('go').disabled=$('rate').disabled=true;$('go').textContent='Rolling…'
+ let start=performance.now(),ms=Math.min(620,6500/(path.length-1))
+ function tick(t){
+ let u=Math.max(0,(t-start)/ms);k=Math.min(path.length-1,Math.floor(u));done=k===path.length-1;draw(u-k)
+ $('note').textContent='Rate halvings so far · '+path[k][3]
+ if(!done){frame=requestAnimationFrame(tick);return}
+ best[i]=Math.min(best[i]||Infinity,k);$('best').textContent='Best '+best[i]
+ $('go').disabled=false;$('go').textContent=i===4?'Play again':'Next hole →'
+ $('note').textContent=(i===4?'Round complete in '+(total+k)+' steps!':'Hole in one!')+' '+k+' step'+(k===1?'':'s')+' · '+path[k][3]+' rate halvings.'
+ }
+ frame=requestAnimationFrame(tick)
+}
+$('go').onclick=play;$('retry').onclick=ready;$('reset').onclick=()=>{i=total=0;load()};$('rate').oninput=ready;load()
+</script></html>
